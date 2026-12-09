@@ -47,6 +47,15 @@
   margin-block: calc(var(--space-2) - var(--space-1))
     calc(var(--space-4) - var(--space-1));
 }
+/* Under the viewer's own message the row ends at the bubble's right edge;
+   wider than the column, it still fills it and scrolls. An overflowing box's
+   auto margin counts as zero, so it bleeds only at the end, where the bubble
+   is. */
+.previews[data-own] {
+  width: fit-content;
+  max-width: calc(100% + var(--space-1));
+  margin-inline-start: auto;
+}
 .previews:focus {
   outline: none;
 }

@@ -936,6 +936,8 @@ function MessageRowContent({
       attachments: copiedGroups(copied).filter(inRail).flat(),
       onLent: trackLent,
     });
+  const viewerMessage =
+    !flat && alignViewer && !row.workflowOwnerId && row.authorId === viewer;
   const railProps = {
     messageId: row.id,
     onOpenLink: openLink,
@@ -1623,14 +1625,7 @@ function MessageRowContent({
         data-nested-avatar={nestedAvatar || undefined}
         data-stack-previous={stackPrevious || undefined}
         data-stack-next={stackNext || undefined}
-        data-viewer-message={
-          !flat &&
-          alignViewer &&
-          !row.workflowOwnerId &&
-          row.authorId === viewer
-            ? ""
-            : undefined
-        }
+        data-viewer-message={viewerMessage ? "" : undefined}
         data-own={(!attachmentOnly && !row.huddle && ownBubble) || undefined}
       >
         {!renderMessage && <span className={styles.messageGutter} />}
@@ -1878,6 +1873,7 @@ function MessageRowContent({
                   <LinkPreviews
                     {...railProps}
                     size={large ? "large" : "small"}
+                    own={viewerMessage}
                     links={previewed}
                     registry={linkPreviewRegistry}
                     settings={extensions?.settings}

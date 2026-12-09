@@ -192,6 +192,7 @@ export function LinkPreviews({
   onDrawn,
   label = "Attachments",
   size = "small",
+  own = false,
 }: {
   links: readonly PreviewLink[];
   /** Absent for a draft's links, which draw only renderers that set `drafts`. */
@@ -217,6 +218,9 @@ export function LinkPreviews({
   /** From `railSize`: large draws media cards in large slots. The composer
    * keeps the default, small. */
   size?: RailSize | undefined;
+  /** Under the viewer's own message: the rail ends at the bubble's right
+   * edge, as the bubble does. */
+  own?: boolean | undefined;
 }) {
   const renderers = useSyncExternalStore(
     registry?.subscribe ?? noSubscribe,
@@ -418,6 +422,7 @@ export function LinkPreviews({
       data-link-previews={cards.length ? "" : undefined}
       data-drawn={drawn ? "" : undefined}
       data-sent={messageId === undefined ? undefined : ""}
+      data-own={own ? "" : undefined}
       data-message-attachments={listed ? true : undefined}
       {...(listed && brief ? { [briefOf]: brief } : {})}
       onPlay={onMedia}

@@ -205,6 +205,117 @@ test("two or three photos share a rail whose height the column never shrinks", a
   }
 });
 
+// Browser-only: the rail's placement under a real right-aligned bubble.
+test("the rail under your own message ends at the bubble's right edge and still scrolls", async ({
+  page,
+}) => {
+  const server = await createServer({
+    configFile: false,
+    envFile: false,
+    plugins: [react()],
+    logLevel: "error",
+    server: { host: "127.0.0.1", port: 0 },
+  });
+  await server.listen();
+  try {
+    await page.setViewportSize({ width: 1280, height: 950 });
+    await page.goto(
+      `http://127.0.0.1:${server.httpServer.address().port}/tests/fixtures/relay-composer.html?attachments&dimensions`,
+    );
+    const form = page.getByRole("form", {
+      name: "Send a message to General",
+      exact: true,
+    });
+    const history = page.getByRole("region", {
+      name: "Channel message history",
+      exact: true,
+    });
+    const send = async (text, files) => {
+      await form.getByLabel("Choose attachments").setInputFiles(files);
+      await expect(form.getByText(/Ready$/)).toHaveCount(files.length);
+      await form
+        .getByRole("textbox")
+        .fill(`${text} with a long enough caption to widen the bubble`);
+      await form
+        .getByRole("button", { name: "Send message", exact: true })
+        .click();
+    };
+    // Distinct fills, so the two uploads aren't one blob.
+    const square = (name, fill) => ({
+      name,
+      mimeType: "image/svg+xml",
+      buffer: Buffer.from(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="500" height="500"><rect width="100%" height="100%" fill="${fill}"/></svg>`,
+      ),
+    });
+    await send("Two squares", [
+      square("a.svg", "#d9e7e3"),
+      square("b.svg", "#e3d9e7"),
+    ]);
+    await send("Notes", [
+      {
+        name: "notes.pdf",
+        mimeType: "application/pdf",
+        buffer: Buffer.from("%PDF-1.4\n%%EOF\n"),
+      },
+    ]);
+    // The rail's last item against the bubble above it.
+    const edges = (text, rail) =>
+      history
+        .locator("[data-message-id]")
+        .filter({ hasText: text })
+        .evaluate((row, name) => {
+          const group = row.querySelector(
+            `[role="group"][aria-label="${name}"]`,
+          );
+          const items = group.querySelectorAll(":scope > [data-rail-slot]");
+          return {
+            bubble: row
+              .querySelector("[data-message-action-anchor]")
+              .getBoundingClientRect().right,
+            // The slot's padding is room for focus rings; its tile is inside.
+            last: items[
+              items.length - 1
+            ].firstElementChild.getBoundingClientRect().right,
+            overflow: group.scrollWidth - group.clientWidth,
+          };
+        }, rail);
+    await expect(
+      history.getByRole("group", { name: "2 images", exact: true }),
+    ).toBeVisible();
+    for (const [text, rail] of [
+      ["Two squares", "2 images"],
+      ["Notes", "Attachments"],
+    ]) {
+      await expect
+        .poll(async () => {
+          const { bubble, last } = await edges(text, rail);
+          return Math.abs(bubble - last);
+        })
+        .toBeLessThan(1);
+    }
+    // Narrower than its tiles, the rail fills the column and scrolls to the
+    // last tile, which then ends where the bubble does.
+    await page.setViewportSize({ width: 640, height: 950 });
+    await expect
+      .poll(async () => (await edges("Two squares", "2 images")).overflow)
+      .toBeGreaterThan(0);
+    await history
+      .getByRole("group", { name: "2 images", exact: true })
+      .evaluate((group) => {
+        group.scrollLeft = group.scrollWidth;
+      });
+    await expect
+      .poll(async () => {
+        const { bubble, last } = await edges("Two squares", "2 images");
+        return Math.abs(bubble - last);
+      })
+      .toBeLessThan(1);
+  } finally {
+    await server.close();
+  }
+});
+
 // Browser-only: posted full-frame layout, focus scrolling and real viewer wiring.
 test("posted image previews keep every image reachable beside documents", async ({
   page,

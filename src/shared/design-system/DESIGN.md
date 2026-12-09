@@ -93,7 +93,9 @@ External plugins use the [panel API in the authoring guide](../../../docs/plugin
 A message's link-preview cards sit in one `ScrollRow` under its body, in the
 order the message names them, followed by its files and audio clips in the
 order it attaches them. Photos and videos stay in the attachment list below
-unless the rail is large.
+unless the rail is large. Under the viewer's own message the rail ends at the
+bubble's right edge, as the bubble does; wider than the column, it fills it
+and scrolls.
 The rail gives the host's file and audio cards, and every card whose renderer
 sets `rail: true`, the same small slot: 58px tall at the default text size,
 growing with it, and `min(100%, 24rem)` wide, set once as `--rail-small-height`
