@@ -117,7 +117,10 @@ it("brings a card that keyboard focus lands on fully into view, but not one a mo
   // Cards 280 wide, 300 apart: the second starts in view and ends past the edge.
   ["First", "Second", "Third"].forEach((name, index) => {
     screen.getByRole("button", { name }).getBoundingClientRect = () =>
-      ({ left: index * 300 - left, right: index * 300 + 280 - left }) as DOMRect;
+      ({
+        left: index * 300 - left,
+        right: index * 300 + 280 - left,
+      }) as DOMRect;
   });
   const frame = () =>
     act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
