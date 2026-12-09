@@ -1,4 +1,5 @@
 import {
+  type FocusEvent,
   type MouseEvent,
   type PointerEvent,
   type SyntheticEvent,
@@ -84,9 +85,29 @@ function settle(row: HTMLElement, speed: number) {
   glides.set(row, requestAnimationFrame(step));
 }
 
+/** Brings a tile that keyboard focus lands on fully into the row, at the
+ * position where it snaps. Browsers leave a tile that is already partly in
+ * view where it is, cut off at the edge. */
+function reveal(row: HTMLElement, target: Element) {
+  const tile = [...row.children].find((child) => child.contains(target));
+  if (!tile) return;
+  const style = getComputedStyle(row);
+  const bounds = row.getBoundingClientRect();
+  const start = bounds.left + px(style.scrollPaddingInlineStart);
+  const end = bounds.right - px(style.scrollPaddingInlineEnd);
+  const box = tile.getBoundingClientRect();
+  if (box.left >= start - 1 && box.right <= end + 1) return;
+  const max = row.scrollWidth - row.clientWidth;
+  const left = Math.min(max, Math.max(0, row.scrollLeft + box.left - start));
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches)
+    row.scrollLeft = left;
+  else row.scrollTo({ left, behavior: "smooth" });
+}
+
 /** Handlers for a `ScrollRow` so a mouse can drag it sideways, as touch
- * and trackpads scroll it natively. A press that barely moves stays a click;
- * one that drags never opens or selects the tile under it. */
+ * and trackpads scroll it natively, and keyboard focus brings each tile into
+ * view. A press that barely moves stays a click; one that drags never opens
+ * or selects the tile under it. */
 export function useDragScroll() {
   const press = useRef<Press | undefined>(undefined);
   const dragged = useRef(false);
@@ -151,6 +172,20 @@ export function useDragScroll() {
       row.scrollLeft = current.left - moved;
       current.samples.push({ at: event.timeStamp, x: event.clientX });
       if (current.samples.length > 8) current.samples.shift();
+    },
+    onFocus(event: FocusEvent<HTMLElement>) {
+      const row = event.currentTarget;
+      // A mouse press focuses the tile under it, which must stay put to drag.
+      if (
+        event.target === row ||
+        press.current ||
+        !event.target.matches(":focus-visible")
+      )
+        return;
+      stopGlide(row);
+      const target = event.target;
+      // After the browser's own focus scroll, which would cancel a smooth one.
+      requestAnimationFrame(() => reveal(row, target));
     },
     onPointerUp: release,
     onPointerCancel: release,

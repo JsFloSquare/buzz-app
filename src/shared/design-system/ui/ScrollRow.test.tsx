@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ScrollRow } from "./ScrollRow";
 
@@ -88,4 +94,44 @@ it("glides past a hidden item rather than stopping on it", () => {
   fireEvent.pointerUp(row, { ...at, clientX: 250 });
   // Let go at 250 with no speed: the nearest item start is the first's.
   expect(left).toBe(0);
+});
+
+it("brings a card that keyboard focus lands on fully into view, but not one a mouse presses", async () => {
+  render(
+    <ScrollRow data-testid="row">
+      {["First", "Second", "Third"].map((name) => (
+        <button key={name} type="button">
+          {name}
+        </button>
+      ))}
+    </ScrollRow>,
+  );
+  const row = screen.getByTestId("row");
+  let left = 0;
+  Object.defineProperties(row, {
+    scrollWidth: { value: 900 },
+    clientWidth: { value: 400 },
+    scrollLeft: { get: () => left, set: (value: number) => (left = value) },
+  });
+  row.getBoundingClientRect = () => ({ left: 0, right: 400 }) as DOMRect;
+  // Cards 280 wide, 300 apart: the second starts in view and ends past the edge.
+  ["First", "Second", "Third"].forEach((name, index) => {
+    screen.getByRole("button", { name }).getBoundingClientRect = () =>
+      ({ left: index * 300 - left, right: index * 300 + 280 - left }) as DOMRect;
+  });
+  const frame = () =>
+    act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+  const second = screen.getByRole("button", { name: "Second" });
+  const at = { pointerId: 1, pointerType: "mouse", button: 0 };
+  fireEvent.pointerDown(second, { ...at, clientX: 350 });
+  act(() => second.focus());
+  await frame();
+  expect(left).toBe(0);
+  fireEvent.pointerUp(second, { ...at, clientX: 350 });
+  act(() => second.blur());
+  // Tab moves focus from the keyboard, so it shows as focus-visible.
+  fireEvent.keyDown(document.body, { key: "Tab" });
+  act(() => second.focus());
+  await frame();
+  expect(left).toBe(300);
 });
