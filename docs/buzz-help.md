@@ -222,7 +222,8 @@ if that desktop app is up and running.
   removes one link's preview for everyone on your own message or your agent's;
   Buzz rewrites that link to `<…>`, and the message isn't marked edited.
   Previews that support drafts appear above the message box once you pause
-  typing; their × sends the link as `<…>`.
+  typing, in one row with the draft's attachments, links first; their × sends
+  the link as `<…>`.
 - **Message links** open the message in Channels by default. An enabled plugin
   can open a message it recognizes in its own page after Buzz checks access.
 - **Web links.** Right-click a link in a message to open or copy it. When a
