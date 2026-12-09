@@ -91,11 +91,13 @@ External plugins use the [panel API in the authoring guide](../../../docs/plugin
 ## Preview rail
 
 A message's link-preview cards sit in one `ScrollRow` under its body, in the
-order the message names them. The rail gives every card whose renderer sets
-`rail: true` the same small slot: 58px tall at the default text size, growing
-with it, and `min(100%, 24rem)` wide, set once as `--rail-small-height` and
-`--rail-small-width` on the rail. The slot clips whatever draws past it. The
-composer's draft cards use the same rail.
+order the message names them, followed by its files and audio clips in the
+order it attaches them. Images and videos stay in the attachment list below.
+The rail gives the host's file and audio cards, and every card whose renderer
+sets `rail: true`, the same small slot: 58px tall at the default text size,
+growing with it, and `min(100%, 24rem)` wide, set once as `--rail-small-height`
+and `--rail-small-width` on the rail. The slot clips whatever draws past it.
+The composer's draft cards use the same rail.
 
 - Draw cards with [`SmallCard`](../../features/messages/SmallCard.tsx), built
   on `ContentCard`: a 40px tile, a one-line title, one caption line, an
