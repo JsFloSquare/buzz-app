@@ -86,7 +86,7 @@ function fixture(dir, version = "0.0.0-preview.22", embedded = endpoint) {
   }
   writeFileSync(binary, `compiled: ${embedded} ${encodedKey}`);
   const sign = (...options) => signFile(archive, ...options);
-  const args = (action, current, preserves = "false") => [
+  const args = (action, current, preserves = "false", added) => [
     localScript,
     action,
     version,
@@ -94,10 +94,10 @@ function fixture(dir, version = "0.0.0-preview.22", embedded = endpoint) {
     assetDir,
     manifest,
     binary,
-    ...(current ? [current] : []),
+    ...(current ? [current, ...(added ? [added] : [])] : []),
   ];
-  const execute = (action, current, preserves) =>
-    spawnSync(process.execPath, args(action, current, preserves), {
+  const execute = (action, current, preserves, added) =>
+    spawnSync(process.execPath, args(action, current, preserves, added), {
       encoding: "utf8",
     });
   return {
@@ -412,4 +412,43 @@ test("only releases with calendar timers are marked as rollback targets", (t) =>
   assert.equal(execute("verify", current, "true").status, 0);
   writeFileSync(manifest, without);
   assert.match(execute("verify", current).stderr, /differs|Wrong/);
+});
+
+test("a feed lists its release's changes ahead of the ones it already served", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "preview-changes-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const { manifest, execute } = fixture(dir);
+  const earlier = {
+    version: "0.0.0-preview.21",
+    title: "Earlier change",
+    url: "https://example.org/changes/1",
+  };
+  const current = join(dir, "current.json");
+  writeFileSync(
+    current,
+    JSON.stringify({
+      version: "0.0.0-preview.21",
+      changes: [earlier, { title: "No version or link" }],
+    }),
+  );
+  const added = join(dir, "added.json");
+  const change = { title: "New change", url: "https://example.org/changes/2" };
+  writeFileSync(added, JSON.stringify([change]));
+  const generated = execute("generate", current, "false", added);
+  assert.equal(generated.status, 0, generated.stderr);
+  assert.deepEqual(JSON.parse(readFileSync(manifest, "utf8")).changes, [
+    { version: "0.0.0-preview.22", ...change },
+    earlier,
+  ]);
+  assert.equal(execute("verify", current).status, 0);
+  // A release that adds nothing still carries the earlier list.
+  assert.equal(execute("generate", current).status, 0);
+  assert.deepEqual(JSON.parse(readFileSync(manifest, "utf8")).changes, [
+    earlier,
+  ]);
+  writeFileSync(added, JSON.stringify([{ title: "No link" }]));
+  assert.match(
+    execute("generate", current, "false", added).stderr,
+    /Invalid added changes/,
+  );
 });

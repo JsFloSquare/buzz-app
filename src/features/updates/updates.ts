@@ -16,7 +16,14 @@ export type UpdateStatus =
   | { state: "unavailable" }
   | { state: "available"; version: string }
   | { state: "downloading" }
-  | { state: "ready"; version: string; isOlder: boolean }
+  | {
+      state: "ready";
+      version: string;
+      isOlder: boolean;
+      /** What the feed lists as new since the running release; absent when
+       * it lists nothing. */
+      changes?: readonly UpdateChange[];
+    }
   // `version` is the release the current step works on: the shown one while
   // checking and installing, a newer one while it downloads.
   | {
@@ -24,8 +31,18 @@ export type UpdateStatus =
       version: string;
       isOlder: boolean;
       step: InstallStep;
+      changes?: readonly UpdateChange[];
     }
   | { state: "error"; message: string };
+
+/** One change a release made, as its feed describes it. */
+export type UpdateChange = {
+  /** The first release that has the change. */
+  version: string;
+  title: string;
+  /** Where to read more about it. */
+  url?: string;
+};
 
 export type InstallStep = "checking" | "downloading" | "installing";
 
@@ -41,6 +58,10 @@ export type RefreshStatus =
 export type UpdateHandle = {
   version: string;
   isOlder?: boolean;
+  /** The running release, which `rawJson.changes` is narrowed against. */
+  currentVersion?: string;
+  /** The feed's manifest, for fields the updater itself does not read. */
+  rawJson?: Record<string, unknown>;
   download(onEvent: undefined, options: { timeout: number }): Promise<void>;
   install(): Promise<void>;
   close(): Promise<void>;
@@ -131,6 +152,34 @@ function compareVersions(a: string, b: string) {
   return 0;
 }
 
+/** The changes the feed lists for releases after the running one, up to the
+ * offered one. A feed lists them newest first under a top-level `changes`:
+ * `[{ "version", "title", "url"? }]`. Entries it gets wrong are left out. */
+function changesSince(update: UpdateHandle): UpdateChange[] {
+  const { currentVersion, rawJson } = update;
+  const listed = rawJson?.changes;
+  if (!currentVersion || update.isOlder || !Array.isArray(listed)) return [];
+  return listed.flatMap((entry: unknown) => {
+    if (typeof entry !== "object" || entry === null) return [];
+    const { version, title, url } = entry as Record<string, unknown>;
+    if (
+      typeof version !== "string" ||
+      typeof title !== "string" ||
+      !title.trim() ||
+      compareVersions(version, currentVersion) <= 0 ||
+      compareVersions(version, update.version) > 0
+    )
+      return [];
+    return [
+      {
+        version,
+        title: title.trim(),
+        ...(typeof url === "string" && url.startsWith("https://") && { url }),
+      },
+    ];
+  });
+}
+
 const toErrorMessage = (err: unknown) =>
   err instanceof Error ? err.message : String(err);
 
@@ -186,10 +235,12 @@ export function createUpdates(
     notify();
   };
   const setReady = (current: UpdateHandle) => {
+    const changes = changesSince(current);
     setStatus({
       state: "ready",
       version: current.version,
       isOlder: current.isOlder === true,
+      ...(changes.length > 0 && { changes }),
     });
   };
 

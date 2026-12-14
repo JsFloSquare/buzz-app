@@ -44,6 +44,8 @@ release shipped since the download, Buzz downloads it first, then offers it;
 choose the action again to install that version. Automatic
 checks offer only newer releases. The channel picker is unavailable during
 download or installation. Builds with one fixed feed have no channel choice.
+When the release lists its changes, the top bar's **Update to** button has an
+info button beside it that shows what's new since your version.
 
 Turn on **Install updates automatically** and pick an **Install time** to have
 Buzz install the latest release and restart once a day on this device. If the

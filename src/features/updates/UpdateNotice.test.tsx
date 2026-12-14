@@ -146,3 +146,43 @@ it("a dismissed failure stays hidden across remounts and later checks", async ()
   expect(await screen.findByRole("button", { name: READY })).toBeVisible();
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
+
+it("lists what the feed says changed since the running release", async () => {
+  updates = createUpdates({
+    desktop: true,
+    check: async () => ({
+      version: "1.2.3",
+      currentVersion: "1.2.1",
+      rawJson: {
+        changes: [
+          { version: "1.2.4", title: "Not in this update" },
+          {
+            version: "1.2.3",
+            title: "Faster search",
+            url: "https://example.org/changes/3",
+          },
+          { version: "1.2.2", title: "Fix a crash on launch" },
+          { version: "1.2.1", title: "Already installed" },
+          "malformed",
+        ],
+      },
+      download: async () => {},
+      install: async () => {},
+      close: async () => {},
+    }),
+    relaunch: async () => {},
+  });
+  render(<UpdateSurfaces updates={updates} />);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "What’s new in 1.2.3" }),
+  );
+  const list = await screen.findByRole("list");
+  expect(
+    [...list.querySelectorAll("li")].map((item) => item.textContent),
+  ).toEqual(["Faster search", "Fix a crash on launch"]);
+  expect(screen.getByRole("link", { name: "Faster search" })).toHaveAttribute(
+    "href",
+    "https://example.org/changes/3",
+  );
+  expect(screen.getByRole("button", { name: READY })).toBeEnabled();
+});

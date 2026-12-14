@@ -46,7 +46,19 @@ merge_base="$(gh api "repos/$GH_REPO/compare/50e5d47032569d481bbfdf96ab8f12f6a54
 [[ "$merge_base" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Could not compare v$VERSION with calendar timers"; exit 1; }
 preserves=false
 [[ "$merge_base" == 50e5d47032569d481bbfdf96ab8f12f6a5485693 ]] && preserves=true
-node scripts/preview-feed.mjs generate "$VERSION" "$preserves" "$RUNNER_TEMP/candidate" "$RUNNER_TEMP/candidate/latest.json" "$RUNNER_TEMP/candidate/Buzz" ${current:+"$current"}
+# What this release adds to the one the feed serves now, newest first, for the
+# app's list of an update's changes (docs/releases.md).
+added=''
+if [[ -n "$current" ]]; then
+  served="$(jq -er .version "$current")"
+  if [[ "$served" != "$VERSION" ]]; then
+    added="$RUNNER_TEMP/candidate/added-changes.json"
+    gh api --paginate "repos/$GH_REPO/compare/refs/tags/v$served...refs/tags/v$VERSION?per_page=100" \
+      --jq '.commits[] | {title: (.commit.message | split("\n")[0]), url: .html_url}' \
+      | jq -s reverse > "$added"
+  fi
+fi
+node scripts/preview-feed.mjs generate "$VERSION" "$preserves" "$RUNNER_TEMP/candidate" "$RUNNER_TEMP/candidate/latest.json" "$RUNNER_TEMP/candidate/Buzz" ${current:+"$current"} ${added:+"$added"}
 node scripts/preview-feed.mjs verify "$VERSION" "$preserves" "$RUNNER_TEMP/candidate" "$RUNNER_TEMP/candidate/latest.json" "$RUNNER_TEMP/candidate/Buzz" ${current:+"$current"}
 if [[ -z "$current" ]]; then
   # A prerelease, so a feed never becomes the repository's Latest release.

@@ -75,6 +75,27 @@ Feed promotion (`scripts/promote-updater-feed.sh`) sets it when the release's
 tag contains calendar timers (#4526), and stops if GitHub can't answer that
 comparison.
 
+## What an update changes
+
+The top bar's update action shows what a ready update changes when its feed
+lists that under a top-level `changes` field, newest first:
+
+```json
+"changes": [
+  { "version": "1.2.0", "title": "Faster search", "url": "https://example.org/changes/42" }
+]
+```
+
+`version` is the first release that has the change, and `url` (HTTPS) is where
+to read about it. The app lists the entries after the running version, up to
+the offered one, so a feed keeps earlier releases' entries for installs that
+skip releases. A feed without the field shows no list.
+
+Feed promotion fills it in: it asks GitHub for the commits between the release
+the feed serves and the one being promoted, lists each commit's title and link
+under the new version, and carries the served feed's entries along, 200 in
+all. It stops if GitHub can't answer that comparison.
+
 ## Previews
 
 The **Desktop previews** workflow (`release.yml`) runs:
