@@ -442,3 +442,55 @@ esac
     assert.deepEqual(manifestCalls(result), []);
   }
 });
+
+test("feed promotion lists the commits since the served release, and promotes without them when GitHub can't say", (t) => {
+  const timers = "50e5d47032569d481bbfdf96ab8f12f6a5485693";
+  const commits = [
+    { commit: { message: "Older change (#1)\n\nBody" } },
+    { commit: { message: null } },
+    { commit: { message: "Newer change (#2)" } },
+  ];
+  const promote = (compare) => {
+    const dir = temp(t);
+    mkdirSync(join(dir, "Buzz.app/Contents/MacOS"), { recursive: true });
+    writeFileSync(join(dir, "Buzz.app/Contents/MacOS/Buzz"), "binary");
+    spawnSync("tar", ["-czf", join(dir, "app.tar.gz"), "-C", dir, "Buzz.app"]);
+    // GitHub's answer goes through the script's own --jq filter.
+    fakeGh(
+      dir,
+      `case "$1 $2" in
+  "release view") [ "$3" = stable-feed ] || { ${jq({ isDraft: false, isPrerelease: false })}; }; exit 0 ;;
+  "release download")
+    if [ "$3" = stable-feed ]; then echo '{"version":"1.0.13"}' > "$7/latest.json"; exit 0; fi
+    for asset in "$5" "$7"; do
+      case "$asset" in *.app.tar.gz) cp "$DIR/app.tar.gz" "$9/$asset" ;; *) echo x > "$9/$asset" ;; esac
+    done ;;
+  "api repos/block/buzz-app/compare/${timers}...refs/tags/v1.0.14?per_page=1") echo ${timers} ;;
+  "api --paginate")
+    [ "$3" = "repos/block/buzz-app/compare/refs/tags/v1.0.13...refs/tags/v1.0.14?per_page=100" ] || exit 64
+    [ "$COMPARE" = ok ] || exit 1
+    echo '${JSON.stringify({ commits })}' | "$REAL_JQ" -r "$5" ;;
+  *) exit 1 ;;
+esac
+`,
+    );
+    // A fake node records what generate was given instead of verifying signatures.
+    writeFileSync(
+      join(dir, "bin", "node"),
+      `#!/bin/bash\n[ "$2" = verify ] && exit 1\necho "added: $([ -n "$9" ] && tr -d ' \\n' < "$9")" >> "$DIR/calls"\n`,
+      { mode: 0o755 },
+    );
+    return run(dir, "scripts/promote-updater-feed.sh stable-feed 1.0.14", {
+      RUNNER_TEMP: dir,
+      GITHUB_SHA: "a".repeat(40),
+      COMPARE: compare,
+      REAL_JQ: spawnSync("which", ["jq"], { encoding: "utf8" }).stdout.trim(),
+    });
+  };
+  assert.deepEqual(promote("ok").calls, [
+    'added: ["Newerchange(#2)","Olderchange(#1)"]',
+  ]);
+  const failed = promote("fail");
+  assert.deepEqual(failed.calls, ["added:"]);
+  assert.match(failed.stdout, /promoting v1\.0\.14 without them/);
+});

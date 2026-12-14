@@ -92,6 +92,13 @@ releases' entries for installs that skip releases. A feed that has dropped
 older entries sets `"changesTruncated": true`, and the app then says when its
 list stops before the running version. A feed without `changes` shows no list.
 
+Feed promotion fills it in: it asks GitHub for the commits between the release
+the feed serves and the one being promoted and lists their titles under the new
+version, leaving out housekeeping (`build`, `chore`, `ci`, `docs`, `refactor`,
+`style` and `test` commits). It carries the served feed's entries along, 200
+in all, and sets `changesTruncated` once it drops any. The list is best
+effort: if GitHub can't answer, the release is promoted without its entries.
+
 The feed is not signed, so the app treats the list as untrusted: it shows each
 title as plain text, shortened to 160 characters, never as a link, and lists
 at most 200. Entries are matched by version number, not by commit, so an

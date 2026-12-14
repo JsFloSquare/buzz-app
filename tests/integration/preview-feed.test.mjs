@@ -86,7 +86,7 @@ function fixture(dir, version = "0.0.0-preview.22", embedded = endpoint) {
   }
   writeFileSync(binary, `compiled: ${embedded} ${encodedKey}`);
   const sign = (...options) => signFile(archive, ...options);
-  const args = (action, current, preserves = "false") => [
+  const args = (action, current, preserves = "false", added) => [
     localScript,
     action,
     version,
@@ -94,10 +94,10 @@ function fixture(dir, version = "0.0.0-preview.22", embedded = endpoint) {
     assetDir,
     manifest,
     binary,
-    ...(current ? [current] : []),
+    ...(current ? [current, ...(added ? [added] : [])] : []),
   ];
-  const execute = (action, current, preserves) =>
-    spawnSync(process.execPath, args(action, current, preserves), {
+  const execute = (action, current, preserves, added) =>
+    spawnSync(process.execPath, args(action, current, preserves, added), {
       encoding: "utf8",
     });
   return {
@@ -412,4 +412,49 @@ test("only releases with calendar timers are marked as rollback targets", (t) =>
   assert.equal(execute("verify", current, "true").status, 0);
   writeFileSync(manifest, without);
   assert.match(execute("verify", current).stderr, /differs|Wrong/);
+});
+
+test("a feed lists its release's changes ahead of the ones it already served", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "preview-changes-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const { manifest, execute } = fixture(dir);
+  const earlier = { version: "0.0.0-preview.21", title: "Earlier change" };
+  const current = join(dir, "current.json");
+  const serve = (changes, more = {}) =>
+    writeFileSync(
+      current,
+      JSON.stringify({ version: "0.0.0-preview.21", changes, ...more }),
+    );
+  serve([
+    earlier,
+    // Promoted again after a rollback, a commit is not listed twice.
+    { version: "0.0.0-preview.20", title: "New change (#2)" },
+    { title: "No version" },
+  ]);
+  const added = join(dir, "added.json");
+  writeFileSync(
+    added,
+    JSON.stringify(["New change (#2)", "chore(deps): bump a library", null]),
+  );
+  const generated = execute("generate", current, "false", added);
+  assert.equal(generated.status, 0, generated.stderr);
+  const feed = () => JSON.parse(readFileSync(manifest, "utf8"));
+  assert.deepEqual(feed().changes, [
+    { version: "0.0.0-preview.22", title: "New change (#2)" },
+    earlier,
+  ]);
+  assert.equal(feed().changesTruncated, undefined);
+  assert.equal(execute("verify", current).status, 0);
+  // A release that adds nothing still carries the earlier list.
+  assert.equal(execute("generate", current).status, 0);
+  assert.equal(feed().changes.length, 2);
+  // Past the cap the oldest entries go, and the feed says so from then on.
+  serve(Array.from({ length: 200 }, () => earlier));
+  assert.equal(execute("generate", current, "false", added).status, 0);
+  assert.equal(feed().changes.length, 200);
+  assert.equal(feed().changes[0].title, "New change (#2)");
+  assert.equal(feed().changesTruncated, true);
+  serve([earlier], { changesTruncated: true });
+  assert.equal(execute("generate", current).status, 0);
+  assert.equal(feed().changesTruncated, true);
 });

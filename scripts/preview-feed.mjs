@@ -33,6 +33,7 @@ const [
   manifestPath,
   binaryPath,
   currentPath,
+  addedPath,
 ] = process.argv.slice(2);
 const [channelName, channel] =
   Object.entries(channels).find(([, { pattern }]) => pattern.test(version)) ??
@@ -50,7 +51,7 @@ const assets = {
   "linux-x86_64-appimage": `Buzz_${version}_x86_64.AppImage`,
 };
 const usage =
-  "Usage: preview-feed.mjs generate|verify <version> <preserves-calendar-timer-history:true|false> <asset-dir> <manifest-file> <macos-app-binary-file> [current-manifest-file]";
+  "Usage: preview-feed.mjs generate|verify <version> <preserves-calendar-timer-history:true|false> <asset-dir> <manifest-file> <macos-app-binary-file> [current-manifest-file [added-changes-file]]";
 
 // The preview feed may still serve a stable release (one installs preview users
 // were moved to), so it compares across formats by SemVer precedence: a
@@ -167,10 +168,60 @@ function verifyMacosBinary() {
 const preserves = preservesArg === "true";
 const field = "preservesCalendarTimerHistory";
 
+// What the app lists as new in an update (docs/releases.md): newest first,
+// each change under the first version that has it. A reader keeps the ones
+// after its own version, so the feed carries earlier versions' changes along,
+// up to this many, and says once it has dropped any.
+const maxChanges = 200;
+const truncated = "changesTruncated";
+const isChange = (entry) =>
+  typeof entry === "object" &&
+  entry !== null &&
+  ["version", "title"].every(
+    (key) => typeof entry[key] === "string" && entry[key].trim(),
+  );
+// Work a reader of the app would not notice.
+const housekeeping =
+  /^(build|chore|ci|docs|refactor|style|test)(\([^)]*\))?!?:/i;
+
+/** This version's changes, from commit titles newest first, ahead of the ones
+ * the feed already lists. A title the feed has is not listed twice. */
+function changes(current) {
+  const added = addedPath ? JSON.parse(readFileSync(addedPath, "utf8")) : [];
+  assert.ok(Array.isArray(added), "Invalid added changes");
+  const titles = [
+    ...new Set(
+      added
+        .filter((title) => typeof title === "string")
+        .map((title) => title.trim())
+        .filter((title) => title && !housekeeping.test(title)),
+    ),
+  ];
+  const carried = (
+    Array.isArray(current?.changes) ? current.changes : []
+  ).filter((entry) => isChange(entry) && !titles.includes(entry.title));
+  const all = [
+    ...titles.map((title) => ({ version, title })),
+    ...carried.map(({ version, title }) => ({ version, title })),
+  ];
+  return {
+    listed: all.slice(0, maxChanges),
+    dropped: all.length > maxChanges || current?.[truncated] === true,
+  };
+}
+
 function validate(manifest, platforms) {
   assert.equal(manifest.version, version);
   assert.deepEqual(manifest.platforms, platforms);
   assert.equal(manifest[field], preserves || undefined, `Wrong ${field}`);
+  const listed = manifest.changes ?? [];
+  assert.ok(
+    Array.isArray(listed) &&
+      listed.length <= maxChanges &&
+      listed.every(isChange) &&
+      [undefined, true].includes(manifest[truncated]),
+    "Invalid changes",
+  );
 }
 
 if (command !== "generate" && command !== "verify") throw new Error(usage);
@@ -197,14 +248,17 @@ const platforms = Object.fromEntries(
 );
 verifyMacosBinary();
 if (command === "generate") {
-  if (currentPath) {
-    const current = JSON.parse(readFileSync(currentPath, "utf8"));
+  const current = currentPath
+    ? JSON.parse(readFileSync(currentPath, "utf8"))
+    : undefined;
+  if (current) {
     if (current.version === version) {
       validate(current, platforms);
       writeFileSync(manifestPath, readFileSync(currentPath, "utf8"));
       process.exit(0);
     }
   }
+  const { listed, dropped } = changes(current);
   writeFileSync(
     manifestPath,
     `${JSON.stringify(
@@ -214,6 +268,8 @@ if (command === "generate") {
         pub_date: new Date().toISOString(),
         platforms,
         ...(preserves && { [field]: true }),
+        ...(listed.length > 0 && { changes: listed }),
+        ...(dropped && { [truncated]: true }),
       },
       null,
       2,
