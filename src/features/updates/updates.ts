@@ -22,7 +22,7 @@ export type UpdateStatus =
       isOlder: boolean;
       /** What the feed lists as new since the running release; absent when
        * it lists nothing. */
-      changes?: readonly UpdateChange[];
+      changes?: UpdateChanges;
     }
   // `version` is the release the current step works on: the shown one while
   // checking and installing, a newer one while it downloads.
@@ -31,7 +31,6 @@ export type UpdateStatus =
       version: string;
       isOlder: boolean;
       step: InstallStep;
-      changes?: readonly UpdateChange[];
     }
   | { state: "error"; message: string };
 
@@ -40,8 +39,11 @@ export type UpdateChange = {
   /** The first release that has the change. */
   version: string;
   title: string;
-  /** Where to read more about it. */
-  url?: string;
+};
+export type UpdateChanges = {
+  listed: readonly UpdateChange[];
+  /** The feed dropped older entries that this install has not got yet. */
+  earlierOmitted: boolean;
 };
 
 export type InstallStep = "checking" | "downloading" | "installing";
@@ -152,32 +154,52 @@ function compareVersions(a: string, b: string) {
   return 0;
 }
 
+// The feed is not signed, so what it lists is shown as bounded plain text and
+// never as a link.
+const MAX_CHANGES = 200;
+const MAX_CHANGE_TITLE = 160;
+
 /** The changes the feed lists for releases after the running one, up to the
  * offered one. A feed lists them newest first under a top-level `changes`:
- * `[{ "version", "title", "url"? }]`. Entries it gets wrong are left out. */
-function changesSince(update: UpdateHandle): UpdateChange[] {
+ * `[{ "version", "title" }]`, and sets `changesTruncated` once it has dropped
+ * older entries. Entries it gets wrong are left out. */
+function changesSince(update: UpdateHandle): UpdateChanges | undefined {
   const { currentVersion, rawJson } = update;
-  const listed = rawJson?.changes;
-  if (!currentVersion || update.isOlder || !Array.isArray(listed)) return [];
-  return listed.flatMap((entry: unknown) => {
+  const feed = rawJson?.changes;
+  if (!currentVersion || update.isOlder || !Array.isArray(feed)) return;
+  const entries = feed.flatMap((entry: unknown) => {
     if (typeof entry !== "object" || entry === null) return [];
-    const { version, title, url } = entry as Record<string, unknown>;
-    if (
-      typeof version !== "string" ||
-      typeof title !== "string" ||
-      !title.trim() ||
-      compareVersions(version, currentVersion) <= 0 ||
-      compareVersions(version, update.version) > 0
-    )
-      return [];
+    const { version, title } = entry as Record<string, unknown>;
+    if (typeof version !== "string" || typeof title !== "string") return [];
+    const text = title.replace(/\s+/g, " ").trim();
+    if (!text) return [];
     return [
       {
         version,
-        title: title.trim(),
-        ...(typeof url === "string" && url.startsWith("https://") && { url }),
+        title:
+          text.length > MAX_CHANGE_TITLE
+            ? `${text.slice(0, MAX_CHANGE_TITLE - 1)}…`
+            : text,
       },
     ];
   });
+  const since = entries.filter(
+    ({ version }) =>
+      compareVersions(version, currentVersion) > 0 &&
+      compareVersions(version, update.version) <= 0,
+  );
+  if (!since.length) return;
+  // Dropped entries are older than every listed one, so they matter only
+  // when the list stops before reaching the running release.
+  const oldest = entries.at(-1);
+  const stopsShort =
+    rawJson?.changesTruncated === true &&
+    !!oldest &&
+    compareVersions(oldest.version, currentVersion) > 0;
+  return {
+    listed: since.slice(0, MAX_CHANGES),
+    earlierOmitted: stopsShort || since.length > MAX_CHANGES,
+  };
 }
 
 const toErrorMessage = (err: unknown) =>
@@ -240,7 +262,7 @@ export function createUpdates(
       state: "ready",
       version: current.version,
       isOlder: current.isOlder === true,
-      ...(changes.length > 0 && { changes }),
+      ...(changes && { changes }),
     });
   };
 

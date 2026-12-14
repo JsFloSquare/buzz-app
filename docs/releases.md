@@ -82,19 +82,20 @@ lists that under a top-level `changes` field, newest first:
 
 ```json
 "changes": [
-  { "version": "1.2.0", "title": "Faster search", "url": "https://example.org/changes/42" }
+  { "version": "1.2.0", "title": "Faster search" }
 ]
 ```
 
-`version` is the first release that has the change, and `url` (HTTPS) is where
-to read about it. The app lists the entries after the running version, up to
-the offered one, so a feed keeps earlier releases' entries for installs that
-skip releases. A feed without the field shows no list.
+`version` is the first release that has the change. The app lists the entries
+after the running version, up to the offered one, so a feed keeps earlier
+releases' entries for installs that skip releases. A feed that has dropped
+older entries sets `"changesTruncated": true`, and the app then says when its
+list stops before the running version. A feed without `changes` shows no list.
 
-Feed promotion fills it in: it asks GitHub for the commits between the release
-the feed serves and the one being promoted, lists each commit's title and link
-under the new version, and carries the served feed's entries along, 200 in
-all. It stops if GitHub can't answer that comparison.
+The feed is not signed, so the app treats the list as untrusted: it shows each
+title as plain text, shortened to 160 characters, never as a link, and lists
+at most 200. Entries are matched by version number, not by commit, so an
+install that moves between channels can see changes it already has.
 
 ## Previews
 

@@ -154,15 +154,16 @@ it("lists what the feed says changed since the running release", async () => {
       version: "1.2.3",
       currentVersion: "1.2.1",
       rawJson: {
+        changesTruncated: true,
         changes: [
           { version: "1.2.4", title: "Not in this update" },
+          // A feed is not signed: its links are never shown.
           {
             version: "1.2.3",
-            title: "Faster search",
+            title: "Faster   search",
             url: "https://example.org/changes/3",
           },
           { version: "1.2.2", title: "Fix a crash on launch" },
-          { version: "1.2.1", title: "Already installed" },
           "malformed",
         ],
       },
@@ -173,16 +174,20 @@ it("lists what the feed says changed since the running release", async () => {
     relaunch: async () => {},
   });
   render(<UpdateSurfaces updates={updates} />);
-  fireEvent.click(
-    await screen.findByRole("button", { name: "What’s new in 1.2.3" }),
-  );
+  const install = await screen.findByRole("button", { name: READY });
+  install.focus();
+  fireEvent.click(screen.getByRole("button", { name: "What’s new in 1.2.3" }));
   const list = await screen.findByRole("list");
   expect(
     [...list.querySelectorAll("li")].map((item) => item.textContent),
   ).toEqual(["Faster search", "Fix a crash on launch"]);
-  expect(screen.getByRole("link", { name: "Faster search" })).toHaveAttribute(
-    "href",
-    "https://example.org/changes/3",
-  );
-  expect(screen.getByRole("button", { name: READY })).toBeEnabled();
+  expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  // The feed dropped entries before it reached the running release.
+  expect(screen.getByText("Earlier changes aren’t listed.")).toBeVisible();
+
+  // Installing takes the info half away without moving focus off the action.
+  install.focus();
+  fireEvent.click(install);
+  await screen.findByRole("button", { name: "Updating Buzz" });
+  expect(document.activeElement).toBe(install);
 });
